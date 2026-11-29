@@ -236,7 +236,7 @@ def test_subagent_delivery_result_owner_does_not_delegate_action_permission(
         playbook_id="subagent-flow",
         phase_chains={
             step: "codex:exact-model"
-            for step in ("spec_plan", "develop", "pr", "deliver")
+            for step in ("spec_plan", "develop_review", "pr", "deliver")
         },
         manager_confirmable=("spec_plan", "deliver") if delegate_result else ("spec_plan",),
     )

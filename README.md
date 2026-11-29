@@ -211,13 +211,12 @@ approve the draft personally, assign the `spec_plan` confirmation gate to the
 user in the kickoff stop contract. Early clarification saves the original
 request and known decisions in a provisional plan so a fresh session can resume
 without losing requirements; it adds no confirmation gate. Revisions stay in
-the same phase and repeat the discussion. Confirmed requirements invalidated
-during development return to `spec_plan`; routine implementation corrections
-stay in Develop. The existing detail/scope review and mandatory PR local review
-still apply.
-The QA variant adds independent acceptance against the requirements embedded
-in the combined plan. QA failures return to Develop; each correction repeats
-the subagent reviews and QA before publication.
+the same phase and repeat the discussion. New workflows implement the plan and
+run both native reviews in `develop_review`. Confirmed requirements invalidated
+during implementation return to `spec_plan`. Routine corrections stay in
+`develop_review`; the PR still requires local review.
+The QA variant adds independent acceptance against the combined plan. QA failures
+return to `develop_review` for implementation and both reviews before QA repeats.
 
 To inspect what is available, ask your agent:
 

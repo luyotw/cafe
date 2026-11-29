@@ -324,8 +324,8 @@ def test_subagent_qa_corrections_repeat_reviewed_development_and_acceptance(
     ).run(start_step=origin)
 
     assert result.completed is True
-    correction = calls.index("develop")
-    assert calls[correction : correction + 3] == ["develop", "qa", "pr"]
+    correction = calls.index("develop_review")
+    assert calls[correction : correction + 3] == ["develop_review", "qa", "pr"]
 
 
 @pytest.mark.parametrize("sender", ["spec_plan", "qa"])
@@ -333,12 +333,12 @@ def test_subagent_qa_projects_only_the_current_correction_source(
     tmp_path: Path, sender: str
 ) -> None:
     store = BlackboardStore(tmp_path / "issue")
-    state = store.load_or_create("develop")
+    state = store.load_or_create("develop_review")
     store.update_handoff_contract(
         state,
         from_step=sender,
         to_owner=HandoffOwner.AGENT,
-        to_step="develop",
+        to_step="develop_review",
         intent=HandoffIntent.AWAIT_AGENT,
         source="test.current_sender",
     )

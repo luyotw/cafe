@@ -35,6 +35,11 @@ DEVELOPMENT_PLAYBOOKS = {
     "bug",
 }
 BUNDLED_PLAYBOOKS = DEVELOPMENT_PLAYBOOKS | {"editorial", "incident", "research", "streamlined"}
+SUBAGENT_FLOW_PLAYBOOKS = {"subagent-flow", "subagent-flow-qa"}
+
+
+def implementation_step(playbook_id: str) -> str:
+    return "develop_review" if playbook_id in SUBAGENT_FLOW_PLAYBOOKS else "develop"
 
 
 def test_adopting_graphs_have_separate_action_review_and_result_acceptance():
@@ -55,14 +60,14 @@ def test_adopting_graphs_have_separate_action_review_and_result_acceptance():
         assert delivery.assignee_type == "auto"
         assert delivery.automatic.executor == "delivery"
         assert delivery.automatic.inputs == {}
-        assert review.outcomes == {"fix_now": "develop", "integrate_selected": "deliver",
+        assert review.outcomes == {"fix_now": implementation_step(name), "integrate_selected": "deliver",
                                    "integrate_only": "deliver", "review_only": "deliver"}
         outcome = next(t for t in delivery.human_tasks if t.trigger == "confirm_output")
         assert outcome.mandatory_confirmation is False, name
         assert "deliver" in confirmation_gate_steps(model), name
         assert "deliver" not in mandatory_confirmation_gate_steps(model), name
         assert outcome.outcomes == {
-            "confirm": "_done", "revise": "develop",
+            "confirm": "_done", "revise": implementation_step(name),
         }
         assert delivery.delivery.publication_artifact in delivery.input_artifacts
         assert delivery.delivery.correction_step in delivery.allowed_goto
@@ -167,7 +172,7 @@ def test_every_builtin_pr_curates_corrective_feedback_before_development() -> No
         assert pr.behavior.feedback_artifact == "workflow_feedback"
         assert "workflow_feedback" in pr.input_artifacts
         assert local_review.outcomes["fix_now"] == "pr"
-        assert pr.on["manual_handoff"] == "develop"
+        assert pr.on["manual_handoff"] == implementation_step(playbook_id)
 
 
 def test_cafe_pr_routes_completed_artifacts_to_local_review() -> None:
@@ -377,7 +382,7 @@ def test_joint_spec_plan_has_one_planning_gate_and_same_phase_revisions(playbook
     planning = playbook.steps["spec_plan"]
 
     assert playbook.entry_point == "spec_plan"
-    expected_steps = ["spec_plan", "develop", "pr", "deliver"]
+    expected_steps = ["spec_plan", "develop_review", "pr", "deliver"]
     if playbook_id == "subagent-flow-qa":
         expected_steps.insert(2, "qa")
     assert list(playbook.steps) == expected_steps
@@ -389,13 +394,13 @@ def test_joint_spec_plan_has_one_planning_gate_and_same_phase_revisions(playbook
     assert planning.initial_input.bind.prompt_context == "user_input"
     assert planning.initial_input.bind.artifact == "plan"
     review = next(task for task in planning.human_tasks if task.trigger == "confirm_output")
-    assert review.outcomes == {"confirm": "develop", "revise": "spec_plan"}
+    assert review.outcomes == {"confirm": "develop_review", "revise": "spec_plan"}
     for trigger in ("need_clarification", "need_permission", "manual_handoff"):
         task = next(task for task in planning.human_tasks if task.trigger == trigger)
         assert task.outcomes == {"submit": "spec_plan"}
     assert planning.on["confirm_output"] == "spec_plan"
-    assert planning.on["await_agent"] == "develop"
-    assert playbook.steps["develop"].allowed_goto == ["spec_plan"]
+    assert planning.on["await_agent"] == "develop_review"
+    assert playbook.steps["develop_review"].allowed_goto == ["spec_plan"]
     assert all("spec" not in step.input_artifacts for step in playbook.steps.values())
 
 
@@ -407,14 +412,23 @@ def test_joint_plan_reuses_direct_review_and_does_not_skip_no_change_review(
     raw = loader.load(playbook_id)
     playbook = loader.load_model(playbook_id, strict=True).model
     direct = loader.load_model("direct-subagent-review", strict=True).model
-    develop = playbook.steps["develop"]
+    develop = playbook.steps["develop_review"]
 
     assert develop.skill == direct.steps["develop"].skill
-    expected_routes = dict(direct.steps["develop"].on)
+    direct_develop = direct.steps["develop"]
+    expected_routes = {
+        intent: "develop_review" if target == "develop" else target
+        for intent, target in direct_develop.on.items()
+    }
     if playbook_id == "subagent-flow-qa":
         expected_routes["await_agent"] = "qa"
     assert develop.on == expected_routes
-    assert develop.human_tasks == direct.steps["develop"].human_tasks
+    assert [task.task_id for task in develop.human_tasks] == [
+        task.task_id for task in direct_develop.human_tasks
+    ]
+    assert all(
+        set(task.outcomes.values()) == {"develop_review"} for task in develop.human_tasks
+    )
     assert develop.workspace_artifact == "workspace"
     assert "plan" in develop.input_artifacts
     assert "plan" in playbook.steps["pr"].input_artifacts
@@ -424,16 +438,16 @@ def test_joint_plan_reuses_direct_review_and_does_not_skip_no_change_review(
     composition = resolve_step_workflow_composition(
         SkillLoader(),
         primary_skill=develop.skill,
-        step_name="develop",
+        step_name="develop_review",
         workflow_skills=resolve_playbook_skills(
-            raw, channel="workflow", role="developer", step_name="develop"
+            raw, channel="workflow", role="developer", step_name="develop_review"
         ),
     )
     assert "cafe-develop_subagent_review" in composition.skill_names
     assert composition.required_tools == ("Agent",)
     planned = select_checklist_variant(
         composition.contributors[0].declaration,
-        step="develop",
+        step="develop_review",
         iteration=1,
         artifacts={"plan": object()},
         feedback=False,
@@ -480,37 +494,37 @@ def test_subagent_qa_keeps_acceptance_and_correction_feedback_in_the_graph() -> 
     qa = playbook.steps["qa"]
 
     assert "review" not in playbook.steps
-    assert playbook.steps["develop"].on["await_agent"] == "qa"
+    assert playbook.steps["develop_review"].on["await_agent"] == "qa"
     assert qa.skill == "cafe-qa"
     assert qa.role == "qa"
     assert qa.input_artifacts == ["plan", "code", "workspace"]
     assert qa.workspace_input_artifact == "workspace"
     assert qa.output_artifact == "qa_feedback"
     assert qa.max_attempts_per_cycle == 5
-    assert qa.allowed_goto == ["develop"]
+    assert qa.allowed_goto == ["develop_review"]
     assert qa.on == {
         "await_agent": "pr",
-        "manual_handoff": "develop",
+        "manual_handoff": "develop_review",
         "need_clarification": "qa",
         "need_permission": "qa",
     }
     limit = next(task for task in qa.human_tasks if task.task_id == "iteration-limit")
     assert limit.outcomes == {"resume": "qa"}
     feedback = resolve_step_behavior(playbook, "qa")
-    assert feedback.feedback_target == "develop"
+    assert feedback.feedback_target == "develop_review"
     assert feedback.feedback_artifact == "qa_feedback"
     assert feedback.feedback_source_kind == "qa"
     assert feedback.feedback_todo_source == "qa"
     assert feedback.feedback_todo_id_prefix == "QA"
-    for step_name in ("develop", "pr"):
+    for step_name in ("develop_review", "pr"):
         assert "qa_feedback" in playbook.steps[step_name].input_artifacts
 
     composition = resolve_step_workflow_composition(
         SkillLoader(),
         primary_skill="cafe-develop",
-        step_name="develop",
+        step_name="develop_review",
         workflow_skills=resolve_playbook_skills(
-            raw, channel="workflow", role="developer", step_name="develop"
+            raw, channel="workflow", role="developer", step_name="develop_review"
         ),
     )
     assert any(item.artifacts == ("qa_feedback",) for item in composition.prompt_inputs)
@@ -556,10 +570,10 @@ def test_every_builtin_develop_step_binds_the_generic_permission_task() -> None:
 
     loader = PlaybookLoader()
     for playbook_id in DEVELOPMENT_PLAYBOOKS:
-        develop = loader.load_model(playbook_id, strict=True).model.steps["develop"]
+        develop = loader.load_model(playbook_id, strict=True).model.steps[implementation_step(playbook_id)]
         binding = next(task for task in develop.human_tasks if task.trigger == "need_permission")
         assert binding.task_id == "permission-answers"
-        assert binding.outcomes == {"submit": "develop"}
+        assert binding.outcomes == {"submit": implementation_step(playbook_id)}
 
 
 def test_simple_owns_the_spec_develop_qa_pr_graph() -> None:
@@ -668,7 +682,7 @@ def test_builtin_develop_publishes_workspace_and_consumers_declare_it(
 ) -> None:
     playbook = PlaybookLoader().load_model(playbook_id, strict=True).model
 
-    develop = playbook.steps["develop"]
+    develop = playbook.steps[implementation_step(playbook_id)]
     assert develop.workspace_artifact == "workspace"
     for step_name in ("review", "qa", "pr"):
         if step_name in playbook.steps:
@@ -794,6 +808,9 @@ def test_phase_defaults_preserve_pre_change_complete_semantic_contracts(tmp_path
                 for decision in ("fix_now", "revise", "submit"):
                     if decision in task["outcomes"]:
                         task["outcomes"][decision] = "deliver"
+            if name in SUBAGENT_FLOW_PLAYBOOKS:
+                # Compare against the original graph with only the step ID translated.
+                data = json.loads(json.dumps(data).replace('"develop_review"', '"develop"'))
             from cafe.core.playbook import PlaybookDefinition
             model = PlaybookDefinition.model_validate(data)
         serialized = model.model_dump(mode="json")

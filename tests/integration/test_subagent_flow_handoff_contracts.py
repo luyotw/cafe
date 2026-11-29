@@ -163,7 +163,7 @@ def test_declared_pr_curation_handoff_projects_mixed_feedback_without_relabeling
     )
     assert not any(route.get("carries_feedback") for route in catalog["goto"])
     target = catalog["defaults"]["manual_handoff"]["to"]
-    assert target == "develop"
+    assert target == "develop_review"
     assert any(route["to"] == target for route in catalog["goto"])
     pr_instructions = (
         executor._get_skill_loader().get_skill_dir("cafe-pr") / "SKILL.md"

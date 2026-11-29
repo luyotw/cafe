@@ -237,7 +237,7 @@ def test_builtin_subagent_flow_reports_planning_and_review_steps(tmp_path):
     )
     for candidate_id in ("subagent-flow", "subagent-flow-qa"):
         candidate = next(item for item in report["candidates"] if item["id"] == candidate_id)
-        assert candidate["native_subagent_steps"] == ["spec_plan", "develop"]
+        assert candidate["native_subagent_steps"] == ["spec_plan", "develop_review"]
 
 
 def test_index_keeps_effective_candidates_and_invalid_overlay_diagnostics(tmp_path: Path) -> None:
